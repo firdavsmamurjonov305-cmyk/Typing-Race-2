@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Typing Race</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main class="game">
+    <header>
+      <p class="eyebrow">TYPING RACE</p>
+      <h1>Beat the bots</h1>
+    </header>
+
+    <section class="setup" id="setup">
+      <div class="control">
+        <label for="bot-count">Opponents</label>
+        <select id="bot-count">
+          <option value="1">1 bot</option>
+          <option value="2" selected>2 bots</option>
+          <option value="3">3 bots</option>
+          <option value="4">4 bots</option>
+        </select>
+      </div>
+      <div class="control">
+        <label for="difficulty">Difficulty</label>
+        <select id="difficulty">
+          <option value="easy">Easy</option>
+          <option value="medium" selected>Medium</option>
+          <option value="hard">Hard</option>
+        </select>
+      </div>
+      <button class="primary-button" id="start-button" type="button">
+        <span>Start race</span><span aria-hidden="true">→</span>
+      </button>
+    </section>
+
+    <section class="race" id="race" hidden>
+      <div class="countdown" id="countdown"></div>
+      <div class="race-track" id="race-track"></div>
+      <div class="passage" id="passage" aria-label="Text to type"></div>
+      <textarea id="typing-input" rows="3" spellcheck="false" autocomplete="off" autocapitalize="off" disabled
+        aria-label="Type the displayed passage" placeholder="Start typing here..."></textarea>
+      <p class="stats">
+        <span><strong id="wpm">0</strong> WPM</span>
+        <span><strong id="accuracy">100</strong>% accuracy</span>
+        <span><strong id="progress">0</strong>%</span>
+        <span><strong id="timer">0.0</strong>s</span>
+      </p>
+    </section>
+
+    <section class="result" id="result" hidden>
+      <h2 id="result-title"></h2>
+      <p id="result-details"></p>
+      <button id="again-button" type="button">Race again</button>
+    </section>
+  </main>
+
+  <script>
+    const passages = [
+      "The quick brown fox jumps over the lazy dog while the morning sun lights up the quiet city.",
+      "Small steps practiced every day can turn ordinary moments into remarkable progress.",
+      "Across the calm blue ocean, a bright sailboat follows the wind toward the distant horizon."
+    ];
+    const botNames = ["Turbo", "Nova", "Pixel", "Ghost"];
+    const setup = document.getElementById("setup");
+    const race = document.getElementById("race");
+    const result = document.getElementById("result");
+    const raceTrack = document.getElementById("race-track");
+    const passageElement = document.getElementById("passage");
+    const input = document.getElementById("typing-input");
+    const countdown = document.getElementById("countdown");
+    let passage = "";
+    let startTime = 0;
+    let botTimers = [];
+    let timerInterval = null;
+    let finished = false;
+    let bestTime = null;
+
+    document.getElementById("start-button").addEventListener("click", startRace);
+    document.getElementById("again-button").addEventListener("click", () => location.reload());
+
+    function startRace() {
+      const botCount = Number(document.getElementById("bot-count").value);
+      const difficulty = document.getElementById("difficulty").value;
+      passage = passages[Math.floor(Math.random() * passages.length)];
+      setup.hidden = true;
+      race.hidden = false;
+      result.hidden = true;
+      passageElement.textContent = passage;
+      input.value = "";
+      input.disabled = true;
+      finished = false;
+      renderTrack(botCount);
+
+      let count = 3;
+      countdown.textContent = count;
+      const countTimer = setInterval(() => {
+        count--;
+        if (count > 0) {
+          countdown.textContent = count;
+        } else {
+          clearInterval(countTimer);
+          countdown.textContent = "GO!";
+          setTimeout(() => {
+            countdown.textContent = "";
+            input.disabled = false;
+            input.focus();
+            startTime = performance.now();
+            timerInterval = setInterval(updateTimer, 100);
+            startBots(botCount, difficulty);
+          }, 500);
+        }
+      }, 700);
+    }
+
+    function renderTrack(botCount) {
+      raceTrack.innerHTML = "";
+      const racers = [{ name: "You", type: "player" }];
+      for (let i = 0; i < botCount; i++) {
+        racers.push({ name: botNames[i], type: "bot" });
+      }
+
+      racers.forEach((racer) => {
+        const row = document.createElement("div");
+        row.className = "racer";
+        row.dataset.racer = racer.name;
+        row.innerHTML = `
+          <span class="racer-name">${racer.name}</span>
+          <div class="track"><span class="racer-marker">${racer.type === "player" ? "YOU" : "BOT"}</span></div>
+        `;
+        raceTrack.appendChild(row);
+      });
+    }
+
+    function startBots(botCount, difficulty) {
+      botTimers.forEach(clearInterval);
+      botTimers = [];
+      const speeds = { easy: 28, medium: 42, hard: 58 };
+      const baseWpm = speeds[difficulty];
+
+      for (let i = 0; i < botCount; i++) {
+        const name = botNames[i];
+        const botWpm = baseWpm + i * 4 + Math.random() * 5;
+        const charactersPerSecond = (botWpm * 5) / 60;
+        const progressPerTick = (charactersPerSecond / passage.length) * 100 * 0.12;
+        let progress = 0;
+        const timer = setInterval(() => {
+          if (finished) {
+            clearInterval(timer);
+            return;
+          }
+          progress = Math.min(100, progress + progressPerTick);
+          updateMarker(name, progress);
+          if (progress >= 100) {
+            clearInterval(timer);
+            finishRace(name);
+          }
+        }, 120);
+        botTimers.push(timer);
+      }
+    }
+
+    function updateMarker(name, progress) {
+      const marker = document.querySelector(`[data-racer="${name}"] .racer-marker`);
+      if (marker) marker.style.left = `calc(${progress}% - 24px)`;
+    }
+
+    input.addEventListener("input", () => {
+      if (finished) return;
+
+      const value = input.value;
+      let correct = 0;
+      for (let i = 0; i < value.length; i++) {
+        if (value[i] === passage[i]) correct++;
+      }
+
+      const accuracy = value.length ? Math.round((correct / value.length) * 100) : 100;
+      const progress = Math.min(100, Math.round((value.length / passage.length) * 100));
+      const elapsedMinutes = (performance.now() - startTime) / 60000;
+      const wpm = elapsedMinutes > 0 ? Math.round((correct / 5) / elapsedMinutes) : 0;
+
+      document.getElementById("wpm").textContent = wpm;
+      document.getElementById("accuracy").textContent = accuracy;
+      document.getElementById("progress").textContent = progress;
+      updateMarker("You", progress);
+
+      const coloredText = [...passage].map((character, index) => {
+        if (index < value.length) {
+          return `<span class="${value[index] === character ? "correct" : "incorrect"}">${character}</span>`;
+        }
+        if (index === value.length) return `<span class="current">${character}</span>`;
+        return character;
+      }).join("");
+      passageElement.innerHTML = coloredText;
+
+      if (value === passage) finishRace("You");
+    });
+
+    function finishRace(winner) {
+      if (finished) return;
+      finished = true;
+      botTimers.forEach(clearInterval);
+      clearInterval(timerInterval);
+      input.disabled = true;
+      race.hidden = true;
+      result.hidden = false;
+      const won = winner === "You";
+      if (won) {
+        const elapsed = (performance.now() - startTime) / 1000;
+        bestTime = bestTime === null ? elapsed : Math.min(bestTime, elapsed);
+      }
+      document.getElementById("result-title").textContent = won ? "You won!" : `${winner} won`;
+      document.getElementById("result-details").textContent =
+        `${document.getElementById("wpm").textContent} WPM · ${document.getElementById("accuracy").textContent}% accuracy` +
+        (won && bestTime !== null ? ` · Best: ${bestTime.toFixed(1)}s` : "");
+    }
+
+    function updateTimer() {
+      if (!finished) {
+        document.getElementById("timer").textContent =
+          ((performance.now() - startTime) / 1000).toFixed(1);
+      }
+    }
+
+    input.addEventListener("paste", (event) => event.preventDefault());
+  </script>
+</body>
+</html>
